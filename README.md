@@ -6,6 +6,8 @@
 - 💴 **오늘의 엔화**: 무료 공개 환율 API로 100엔당 원화 환율을 조회하고, 목표가(기본 900원) 이하면 강조 표시
 - ✈️ **항공권·여행**: 일본 항공권 특가·여행 특가 소식 (제목 + 출처 + 원문 링크)
 - 🎁 **치이카와·피규어·신상 굿즈**: 치이카와(ちいかわ)·원피스 피규어·일본 신상 굿즈 발매 소식
+- 🇯🇵 **일본어 제목 한국어 번역**: 히라가나·가타카나가 섞인 일본어 제목만 무료 번역 API 로 한국어로 바꿔 표시 (비용 0원, 실패하면 원문 그대로)
+- 📨 **하루 1장(1개 메시지)**: 항공권·여행 4 + 환율·엔화 2 + 굿즈 5~6 = **11건 내외**를 텔레그램 한 메시지(3,900자 이내)에 담는다
 - 📌 **면책·표기**: "조회 시점 기준, 변동 가능" 면책 문구 기본 포함, 제휴 대가성 문구는 토글(`include_affiliate_notice`)
 
 > ⚠️ 이 저장소는 기존 가계부 저장소(`house-account-book-daily-meal`)와 **완전히 별개**입니다. 건드리지 않습니다.
@@ -62,13 +64,14 @@ japan-curation-bot/
 | 스케줄러·실행 | GitHub Actions (ubuntu-latest, Public 저장소 무제한 / Private 무료 2,000분/월) | 0원 — 하루 2회 × 1분 남짓 = 월 60~120분, 한도 내 충분 |
 | 환율 | `open.er-api.com` 무료 엔드포인트 (실패 시 `api.frankfurter.dev` 폴백) | 0원, API 키 불필요 |
 | 뉴스·굿즈 소식 | Google News RSS 검색 피드 7개 | 0원, 키 불필요 |
+| 일본어 제목 번역 | `api.mymemory.translated.net` 무료 엔드포인트 (실패 시 `translate.googleapis.com` 폴백) | 0원, API 키 불필요 · 하루 10건 남짓(0.3초 간격)만 요청 |
 | 발행 | Telegram Bot API `sendMessage` | 0원 |
 | 저장소 | GitHub Private 저장소 | 0원 |
 | DB·도메인·서버 | 사용 안 함 (상태는 `state/sent_links.json` 하나뿐) | 0원 |
 
 운영 원칙:
 1. **유료 API·서버·DB를 추가하지 않는다.** 필요하면 무료 한도 안에서 대체재를 찾는다.
-2. **요청은 하루 2회, 피드당 1번.** 과도한 크롤링·스크래핑을 하지 않는다 (Google News RSS·환율 API 모두 공개 피드/엔드포인트 이용).
+2. **요청은 하루 2회, 피드당 1번.** 과도한 크롤링·스크래핑을 하지 않는다 (Google News RSS·환율 API·번역 엔드포인트 모두 공개 무료 엔드포인트 이용, 번역 요청은 0.3초 간격).
 3. **결제·계정 생성·외부 연락은 자동화하지 않는다.** 이 파이프라인은 읽기 + 내 채널 발행만 한다.
 4. **비밀은 GitHub Secrets 에만.** 토큰·채팅 ID 는 코드·로그·커밋에 남기지 않는다.
 
@@ -86,6 +89,11 @@ japan-curation-bot/
 | `fx.api_url` / `fx.fallback_api_url` | 환율 API (순서대로 시도) | open.er-api → frankfurter |
 | `collection.max_items_per_feed` | 피드당 기본 최대 기사 수 (3~5 권장) | `4` |
 | `collection.max_age_days` | 이보다 오래된 기사는 버림 | `21` |
+| `collection.section_max_items` | 섹션별 최대 기사 수 합계 — 한 메시지에 들어가는 분량(4 + 2 + 6 = 12건) | — |
+| `translation.enabled` | 일본어 제목 한국어 번역 on/off | `true` |
+| `translation.providers` | 번역 제공자 순서 (앞에서부터 시도, 모두 실패하면 원문 표시) | `mymemory` → `google_gtx` |
+| `translation.timeout_seconds` / `request_interval_seconds` / `max_retries` | 번역 요청 타임아웃·요청 간 간격(초)·재시도 횟수 | `8` / `0.3` / `1` |
+| `translation.mymemory_url` / `google_gtx_url` | 무료 번역 엔드포인트 URL (`{q}` 질문, `{sl}` 원어, `{tl}` 번역어) | — |
 | `feeds[]` | 수집할 RSS 목록. `id`, `name`, `section`(묶음 제목), `url`, `max_items`, `enabled` | 7개 |
 | `feeds[].include_any` | (선택) 제목에 이 중 하나 이상 들어간 기사만 통과 | — |
 | `feeds[].exclude_keywords` | (선택) 제목에 이 말이 있으면 제외 | — |
@@ -114,6 +122,14 @@ japan-curation-bot/
 - Google News RSS 는 검색어 뒤에 `when:7d`(최근 7일)·`when:14d` 처럼 기간을 붙일 수 있습니다. (URL 인코딩된 `when%3A7d`)
 - 같은 `section` 값을 쓰는 피드들은 한 묶음으로 합쳐지고, **제목이 같은 기사는 한 번만** 나옵니다 (먼저 나온 피드 우선).
 - `enabled: false` 로 두면 수집에서 건너뜁니다.
+- `exclude_keywords` 는 제목에 그 말이 있으면 통째로 뺍니다 — `onepiece_figure_ja` 처럼 'ワンピース'(옷 원피스) 와 철자가 겹치는 피드는 `ワンピース姿`·`ウマ娘`·`ドレス`·`着こなし` 같은 의상 오탐을 여기서 걸러냅니다.
+
+### 한 메시지(3,900자)에 맞추는 방법
+
+1. 피드별 `max_items` 합계를 11건 내외로 맞추고(`항공권 2+2 · 환율 2 · 치이카와 2+1 · 원피스 1 · 신상 굿즈 1`) `section_max_items` 로 섹션 합계를 묶습니다.
+2. 기사는 `번호. 제목 링크 · 출처` 한 줄로, 환율·면책·수집 메타도 줄바꿈을 줄여 압축합니다.
+3. 그래도 그날 URL 이 길어 3,900자를 넘으면 `trim_sections_to_single_message()` 가 **기사가 가장 많은 섹션 → 그 안에서 기사가 가장 많은 피드의 마지막 기사**를 하나씩 덜어냅니다(피드가 통째로 사라지지 않게).
+4. 일본어 제목 번역은 렌더링 전에 1번만 하고 `Article.display_title` 에 담아 마크다운·HTML 에 같이 씁니다. 실패하면 `display_title` 이 비어 원문이 그대로 나갑니다.
 
 ## 5. 로컬에서 돌려보기
 
@@ -200,6 +216,8 @@ TELEGRAM_BOT_TOKEN='...' TELEGRAM_CHAT_ID='@my_channel' python3 collector.py --s
 | 특정 피드만 실패 (`⚠️ 수집 실패 — …`) | 그 피드만 건너뛰고 나머지로 발행. 다이제스트 하단 `수집 메타` 에 원인이 찍힘. Google News 검색어(`when:7d`)를 바꾸거나 `enabled:false` |
 | 환율 실패 | 폴백 API(`frankfurter.dev`)로 자동 재시도, 둘 다 실패하면 "환율 정보를 불러오지 못함" 문구와 함께 뉴스만 발행 |
 | 새 소식이 안 보임 | 저녁 편에서 이미 아침에 보낸 기사는 `state` 로 걸러짐 (`state.enabled:false` 로 끌 수 있음) |
+| 일본어 제목이 번역되지 않고 그대로 나옴 | 무료 번역 엔드포인트 실패·하루 한도 소진 — 다음 제공자(`google_gtx`)로 자동 폴백, 둘 다 실패하면 원문 유지. 로그 `[번역] … 실패` 확인 |
+| 다이제스트 기사 수가 평소보다 적음 | 한 메시지 3,900자에 맞추려고 `trim_sections_to_single_message()` 가 뒤쪽 기사를 덜어낸 것. 로그 `[분량] … 덜었어요` 확인 |
 | 워크플로우가 Actions 목록에 없음 | 저장소 Actions 탭에서 워크플로우 활성화 클릭 |
 
 ## 10. 라이선스·출처

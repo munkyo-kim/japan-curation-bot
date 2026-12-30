@@ -27,7 +27,26 @@
     "max_age_days": 21,
     "timeout_seconds": 15,
     "retry_count": 1,
-    "user_agent": "JapanCurationDigest/1.0 (personal Telegram curation bot; low-volume RSS reader)"
+    "user_agent": "JapanCurationDigest/1.0 (personal Telegram curation bot; low-volume RSS reader)",
+    "_section_comment": "섹션별 최대 기사 수 합계(4+2+6=12건) — 텔레그램 한 메시지(3,900자)에 들어가는 만큼만 담는다. 넘치면 collector.py 가 뒤쪽 기사부터 덜어낸다.",
+    "section_max_items": {
+      "✈️ 항공권·여행": 4,
+      "💴 환율·엔화": 2,
+      "🎁 치이카와·피규어·신상 굿즈": 6
+    }
+  },
+  "translation": {
+    "_comment": "히라가나·가타카나가 들어간 일본어 제목만 무료 번역 API 로 한국어로 바꿔 보여 줍니다(비용 0원). providers 를 앞에서부터 시도하고 모두 실패하면 원문 제목 그대로 표시합니다.",
+    "enabled": true,
+    "source_lang": "ja",
+    "target_lang": "ko",
+    "providers": ["mymemory", "google_gtx"],
+    "mymemory_url": "https://api.mymemory.translated.net/get?q={q}&langpair={sl}|{tl}",
+    "mymemory_max_bytes": 450,
+    "google_gtx_url": "https://translate.googleapis.com/translate_a/single?client=gtx&sl={sl}&tl={tl}&dt=t&q={q}",
+    "timeout_seconds": 8,
+    "request_interval_seconds": 0.3,
+    "max_retries": 1
   },
   "feeds": [
     {
@@ -35,7 +54,7 @@
       "name": "일본 항공권 특가 (국내)",
       "section": "✈️ 항공권·여행",
       "url": "https://news.google.com/rss/search?q=%EC%9D%BC%EB%B3%B8+%ED%95%AD%EA%B3%B5%EA%B6%8C+%ED%8A%B9%EA%B0%80+when%3A14d&hl=ko&gl=KR&ceid=KR%3Ako",
-      "max_items": 4,
+      "max_items": 2,
       "exclude_keywords": ["트리니티항공", "미주노선"],
       "enabled": true
     },
@@ -44,7 +63,7 @@
       "name": "일본 여행·항공권 특가 (국내)",
       "section": "✈️ 항공권·여행",
       "url": "https://news.google.com/rss/search?q=%EC%9D%BC%EB%B3%B8+%EC%97%AC%ED%96%89+%ED%8A%B9%EA%B0%80+when%3A7d&hl=ko&gl=KR&ceid=KR%3Ako",
-      "max_items": 3,
+      "max_items": 2,
       "include_any": ["항공권", "항공편", "특가", "할인", "세일", "기획전", "프로모션", "쿠폰", "예약", "하늘길"],
       "exclude_keywords": ["트리니티항공"],
       "enabled": true
@@ -54,7 +73,7 @@
       "name": "엔화 환율 뉴스 (국내)",
       "section": "💴 환율·엔화",
       "url": "https://news.google.com/rss/search?q=%EC%97%94%ED%99%94+%ED%99%98%EC%9C%A8+when%3A7d&hl=ko&gl=KR&ceid=KR%3Ako",
-      "max_items": 3,
+      "max_items": 2,
       "enabled": true
     },
     {
@@ -62,7 +81,7 @@
       "name": "치이카와 소식 (국내)",
       "section": "🎁 치이카와·피규어·신상 굿즈",
       "url": "https://news.google.com/rss/search?q=%EC%B9%98%EC%9D%B4%EC%B9%B4%EC%99%80+when%3A10d&hl=ko&gl=KR&ceid=KR%3Ako",
-      "max_items": 3,
+      "max_items": 2,
       "include_any": ["치이카와", "먼작귀"],
       "enabled": true
     },
@@ -71,7 +90,7 @@
       "name": "ちいかわ 굿즈 (일본)",
       "section": "🎁 치이카와·피규어·신상 굿즈",
       "url": "https://news.google.com/rss/search?q=%E3%81%A1%E3%81%84%E3%81%8B%E3%82%8F+%E3%82%B0%E3%83%83%E3%82%BA+when%3A10d&hl=ja&gl=JP&ceid=JP%3Aja",
-      "max_items": 4,
+      "max_items": 1,
       "exclude_keywords": ["メルカリ"],
       "enabled": true
     },
@@ -80,7 +99,10 @@
       "name": "ONE PIECE 피규어 (일본)",
       "section": "🎁 치이카와·피규어·신상 굿즈",
       "url": "https://news.google.com/rss/search?q=%E3%83%AF%E3%83%B3%E3%83%94%E3%83%BC%E3%82%B9+%E3%83%95%E3%82%A3%E3%82%AE%E3%83%A5%E3%82%A2+when%3A14d&hl=ja&gl=JP&ceid=JP%3Aja",
-      "max_items": 4,
+      "max_items": 1,
+      "include_any": ["ONE PIECE", "ワンピース", "フィギュア", "フィギュア化", "立体化", "一番くじ", "1番くじ", "ガシャポン", "プライズ", "麦わら", "麦わらの一味", "海賊", "ルフィ", "ゾロ", "サンジ", "チョッパー", "フランキー", "ロビン", "しらほし", "キャベンディッシュ", "エネル", "白ひげ", "シャンクス"],
+      "exclude_keywords": ["ワンピース姿", "ウマ娘", "ドレス", "着こなし", "メルカリ"],
+      "_filter_comment": "'ワンピース'는 옷(원피스) 뜻도 있어서 ウマ娘/ワンピース姿·ドレス·着こなし 같은 의상 기사가 섞여 든다 → 제외. 원피스(ONE PIECE)와 무관한 다른 작품 기사는 include_any 로 걸러낸다.",
       "enabled": true
     },
     {
@@ -88,7 +110,7 @@
       "name": "일본 신상 굿즈·발매 (일본)",
       "section": "🎁 치이카와·피규어·신상 굿즈",
       "url": "https://news.google.com/rss/search?q=%E6%96%B0%E4%BD%9C%E3%82%B0%E3%83%83%E3%82%BA+%E7%99%BA%E5%A3%B2+when%3A7d&hl=ja&gl=JP&ceid=JP%3Aja",
-      "max_items": 4,
+      "max_items": 1,
       "enabled": true
     }
   ],

@@ -4,6 +4,8 @@
 
 - Python 3 표준 라이브러리만 사용합니다. (requests, feedparser 등 설치 불필요)
 - 기본 동작은 '드라이런': output/sample_digest.md 를 만들고 표준출력으로 찍습니다.
+- 일본어(히라가나·가타카나)가 섞인 제목은 무료 번역 엔드포인트로 한국어로 바꿔 보여 줍니다.
+  (실패하면 원문 그대로 폴백 · 번역 설정은 config.json 의 translation)
 - 텔레그램 발송은 --send 플래그와 환경변수 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 가
   '둘 다' 있을 때만 일어납니다. 플래그 없이 환경변수만 있어도 발송하지 않습니다.
 
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import email.utils
+import html
 import http.client
 import json
 import os
@@ -50,6 +53,9 @@ except Exception:  # pragma: no cover - tzdata 없는 환경 대비
 BASE_DIR = Path(__file__).resolve().parent
 WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"]
 DEFAULT_USER_AGENT = "JapanCurationDigest/1.0 (personal Telegram curation bot; low-volume RSS reader)"
+# 히라가나·가타카나(반각 포함) — 이 문자가 있어야 '일본어 제목'으로 보고 번역한다.
+JAPANESE_KANA_RE = re.compile(r"[\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
+TRANSLATION_PROVIDERS = ("mymemory", "google_gtx")
 
 
 # ---------------------------------------------------------------------------
@@ -107,14 +113,6 @@ def http_get(url: str, coll_cfg: dict[str, Any], accept: str | None = None) -> b
 
 def fmt_date_long(dt: datetime) -> str:
     return f"{dt.year}년 {dt.month}월 {dt.day}일 ({WEEKDAYS_KO[dt.weekday()]})"
-
-
-def fmt_item_time(dt: datetime | None, now: datetime) -> str:
-    if dt is None:
-        return ""
-    if dt.year != now.year:
-        return f"{dt.year}.{dt.month:02d}.{dt.day:02d} {dt:%H:%M}"
-    return f"{dt.month:02d}.{dt.day:02d} {dt:%H:%M}"
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +245,7 @@ class Article:
     feed_name: str
     section: str
     key: str = ""
+    display_title: str = ""  # 일본어 제목을 번역한 표시용 제목 (비어 있으면 title 그대로)
 
 
 @dataclass
@@ -256,6 +255,7 @@ class CollectStats:
     skipped_duplicates: int = 0
     skipped_seen: int = 0
     collected: int = 0
+    trimmed_section: int = 0
     per_feed: list[tuple[str, int]] = field(default_factory=list)
 
 
@@ -437,11 +437,168 @@ def collect_articles(
         if kept:
             sections.setdefault(art_section(kept[0], feed), []).extend(kept)
 
+    # 섹션별 상한 — 피드별 max_items 만으로는 총량이 흔들려서, 섹션 합계도 collection.section_max_items 로 묶는다.
+    section_limits = coll.get("section_max_items") or {}
+    if isinstance(section_limits, dict):
+        for sec, arts in sections.items():
+            try:
+                cap = int(section_limits.get(sec) or 0)
+            except (TypeError, ValueError):
+                cap = 0
+            if 0 < cap < len(arts):
+                stats.trimmed_section += len(arts) - cap
+                sections[sec] = arts[:cap]
+
     return sections, errors, stats
 
 
 def art_section(article: Article, feed: dict[str, Any]) -> str:
     return str(feed.get("section") or article.section or "📰 소식")
+
+
+# ---------------------------------------------------------------------------
+# 일본어 제목 → 한국어 번역 (무료 엔드포인트 · 표준 라이브러리만 사용)
+# ---------------------------------------------------------------------------
+def has_japanese(text: str) -> bool:
+    """히라가나·가타카나가 들어 있으면 번역할 일본어 제목으로 본다. (한국어·영어 제목은 건드리지 않는다)"""
+    return bool(JAPANESE_KANA_RE.search(text or ""))
+
+
+def _clean_translated(text: str) -> str:
+    """번역문 정리: HTML 엔티티 복원 + 줄바꿈·연속 공백을 한 칸으로."""
+    return re.sub(r"\s+", " ", html.unescape(text or "")).strip()
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    """UTF-8 바이트 한도를 넘지 않게 자른다 (문자 중간은 자르지 않음)."""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode("utf-8", "ignore")
+
+
+class TitleTranslator:
+    """일본어 제목을 한국어로 번역한다. 모두 실패하면 None → 호출부에서 원문 제목 유지.
+
+    config.json 의 translation.providers 순서대로 시도한다.
+      - mymemory   : https://api.mymemory.translated.net/get (무료, 번역문이 더 자연스러움)
+      - google_gtx : https://translate.googleapis.com/translate_a/single (무료 비공식, 보조)
+    요청 사이에는 짧은 간격을 두고, 응답은 짧은 타임아웃을 건다.
+    """
+
+    def __init__(self, cfg: dict[str, Any], coll: dict[str, Any]):
+        tr = cfg.get("translation", {}) or {}
+        self.enabled = bool(tr.get("enabled", False))
+        self.sl = str(tr.get("source_lang", "ja"))
+        self.tl = str(tr.get("target_lang", "ko"))
+        wanted = [str(p) for p in (tr.get("providers") or list(TRANSLATION_PROVIDERS))]
+        self.providers = [p for p in wanted if p in TRANSLATION_PROVIDERS]
+        self.timeout = float(tr.get("timeout_seconds", 8))
+        self.interval = float(tr.get("request_interval_seconds", 0.3))
+        self.max_retries = int(tr.get("max_retries", 1))
+        self.mymemory_url = str(
+            tr.get("mymemory_url", "https://api.mymemory.translated.net/get?q={q}&langpair={sl}|{tl}")
+        )
+        self.mymemory_max_bytes = int(tr.get("mymemory_max_bytes", 450))
+        self.google_url = str(
+            tr.get(
+                "google_gtx_url",
+                "https://translate.googleapis.com/translate_a/single?client=gtx&sl={sl}&tl={tl}&dt=t&q={q}",
+            )
+        )
+        self.coll = dict(coll)
+        self.coll["timeout_seconds"] = self.timeout
+        self.coll["retry_count"] = 0  # 재시도는 _get_json 안에서 직접
+        self._last_request = 0.0
+        self.cache: dict[str, str] = {}
+        self.stats = {"translated": 0, "failed": 0}
+
+    def _polite_pause(self) -> None:
+        """요청 사이 최소 간격 — 무료 엔드포인트에 연달아 때리지 않는다."""
+        wait = self.interval - (time.monotonic() - self._last_request)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_request = time.monotonic()
+
+    def _get_json(self, url: str) -> Any:
+        last_err: BaseException | None = None
+        for attempt in range(self.max_retries + 1):
+            self._polite_pause()
+            try:
+                raw = http_get(url, self.coll, accept="application/json")
+                return json.loads(raw.decode("utf-8"))
+            except (OSError, http.client.HTTPException, ValueError, RuntimeError) as err:
+                last_err = err
+                if attempt < self.max_retries:
+                    time.sleep(0.8 * (attempt + 1))
+        if isinstance(last_err, (OSError, http.client.HTTPException)):
+            raise RuntimeError(_describe_http_error(last_err))
+        raise RuntimeError(str(last_err) if last_err else "요청 실패")
+
+    def _via_mymemory(self, text: str) -> str:
+        q = _truncate_utf8(text, self.mymemory_max_bytes)
+        url = self.mymemory_url.format(q=urllib.parse.quote(q, safe=""), sl=self.sl, tl=self.tl)
+        data = self._get_json(url)
+        if not isinstance(data, dict):
+            raise RuntimeError("응답 형식이 다름")
+        if str(data.get("responseStatus", "200")) != "200" or data.get("quotaFinished"):
+            raise RuntimeError(f"responseStatus={data.get('responseStatus')} quotaFinished={data.get('quotaFinished')}")
+        out = str((data.get("responseData") or {}).get("translatedText") or "")
+        if "MYMEMORY WARNING" in out.upper():
+            raise RuntimeError("하루 번역 한도 소진")
+        return out
+
+    def _via_google_gtx(self, text: str) -> str:
+        # '…' 가 들어간 긴 제목은 이 엔드포인트가 '…' 앞까지만 번역해 돌려주는 경우가 있어, 문장 단위로 나눠 보낸다.
+        pieces = [p for p in re.split(r"(?<=…)", text) if p.strip()] or [text]
+        out_parts: list[str] = []
+        for piece in pieces:
+            url = self.google_url.format(q=urllib.parse.quote(piece, safe=""), sl=self.sl, tl=self.tl)
+            data = self._get_json(url)
+            segments = data[0] if isinstance(data, list) and data else []
+            out_parts.append("".join(str(seg[0]) for seg in segments if isinstance(seg, list) and seg and seg[0]))
+        return "".join(out_parts)
+
+    def translate(self, title: str) -> str | None:
+        """일본어 제목이면 번역문, 아니면 None."""
+        if not self.enabled or not has_japanese(title):
+            return None
+        if title in self.cache:
+            return self.cache[title]
+        result: str | None = None
+        for provider in self.providers:
+            try:
+                raw = self._via_google_gtx(title) if provider == "google_gtx" else self._via_mymemory(title)
+                cleaned = _clean_translated(raw)
+                if cleaned and cleaned != title:
+                    result = cleaned
+                    self.stats["translated"] += 1
+                    break
+                raise RuntimeError("빈 번역문")
+            except Exception as err:  # noqa: BLE001 - 다음 제공자로 넘어간다
+                log(f"[번역] {provider} 실패 ({err}) — 원문 유지: {title[:36]}…")
+        if result is None:
+            self.stats["failed"] += 1
+            result = title
+        self.cache[title] = result
+        return result
+
+
+def translate_sections(sections: dict[str, list[Article]], cfg: dict[str, Any]) -> dict[str, int]:
+    """일본어가 섞인 기사 제목만 한국어로 번역해 Article.display_title 에 넣는다."""
+    translator = TitleTranslator(cfg, cfg.get("collection", {}))
+    if not translator.enabled:
+        return dict(translator.stats)
+    for articles in sections.values():
+        for art in articles:
+            translated = translator.translate(art.title)
+            if translated and translated != art.title:
+                art.display_title = translated
+    log(
+        f"[번역] 일본어 제목 {translator.stats['translated']}건 한국어 번역 · "
+        f"실패 {translator.stats['failed']}건(원문 그대로)"
+    )
+    return translator.stats
 
 
 # ---------------------------------------------------------------------------
@@ -471,7 +628,11 @@ def build_blocks(
     *,
     html_mode: bool,
 ) -> list[str]:
-    """다이제스트를 '블록'(문단) 목록으로 만든다. 텔레그램 분할은 블록 단위로 한다."""
+    """다이제스트를 '블록'(문단) 목록으로 만든다. 텔레그램 분할은 블록 단위로 한다.
+
+    한 메시지에 슬림하게 담기도록 기사는 '번호. 제목 링크 · 출처' 한 줄로,
+    환율·면책·수집 메타도 줄바꿈을 줄여 압축한다.
+    """
     channel = cfg.get("channel", {})
     fx_cfg = cfg.get("fx", {})
     tpl = cfg.get("templates", {})
@@ -479,16 +640,17 @@ def build_blocks(
     slot = "아침 편" if now.hour < 12 else "저녁 편"
     blocks: list[str] = []
 
-    # 1) 헤더
+    # 1) 헤더 (조회 시각은 맨 아래 수집 메타에 한 번만 적는다)
+    head_line = f"{fmt_date_long(now)} {slot}"
     if html_mode:
-        blocks.append(f"<b>{_esc(name)}</b>\n{fmt_date_long(now)} {slot} · {now:%H:%M} KST 기준")
+        blocks.append(f"<b>{_esc(name)}</b>\n{head_line}")
     else:
-        blocks.append(f"# {name}\n{fmt_date_long(now)} {slot} · {now:%H:%M} KST 기준")
+        blocks.append(f"# {name}\n{head_line}")
     tagline = str(channel.get("tagline", "")).strip()
     if tagline:
         blocks.append(tagline)
 
-    # 2) 엔화 환율
+    # 2) 엔화 환율 (3줄: 제목 / 한 줄 평 / 목표가 대비·1엔·고지 시각·출처)
     if fx is not None:
         ev = evaluate_fx(fx, fx_cfg)
         rate_s = f"{ev['rate_per_100']:,.2f}"
@@ -499,72 +661,119 @@ def build_blocks(
             lines.append(f"<b>{_esc(ev['label'])}</b>" if html_mode else f"**{ev['label']}**")
         else:
             lines.append(ev["label"])
-        lines.append(f"· {ev['gap_text']} · 1엔 = {per_unit_s}원")
+        meta_bits = [ev["gap_text"], f"1엔 {per_unit_s}원"]
         upd = fx.get("updated_at")
         if upd is not None:
             if fx.get("updated_is_date_only"):
-                lines.append(f"· 환율 기준일 {upd.year}-{upd.month:02d}-{upd.day:02d} · {fx['provider']}")
+                meta_bits.append(f"기준일 {upd.year}-{upd.month:02d}-{upd.day:02d}")
             else:
-                lines.append(f"· 환율 고지 {upd.year}-{upd.month:02d}-{upd.day:02d} {upd:%H:%M} KST · {fx['provider']}")
-        else:
-            lines.append(f"· 출처 {fx['provider']}")
+                meta_bits.append(f"환율 고지 {upd.month:02d}-{upd.day:02d} {upd:%H:%M} KST")
+        meta_bits.append(str(fx["provider"]))
+        lines.append(" · ".join(meta_bits))
         blocks.append("\n".join(lines))
     else:
         head = "💴 오늘의 엔화"
         note = str(tpl.get("fx_failed_note", "환율 정보를 지금 불러오지 못했어요."))
         lines = [f"<b>{_esc(head)}</b>" if html_mode else f"**{head}**", note]
         if fx_error:
-            lines.append(f"· ({fx_error})")
+            lines.append(f"({fx_error})")
         blocks.append("\n".join(lines))
 
-    # 3) 섹션별 기사
+    # 3) 섹션별 기사 — 한 섹션의 기사들을 한 블록에 한 줄씩 담는다.
     if not sections:
         blocks.append(str(tpl.get("no_new_items_note", "새로 올라온 소식은 없어요.")))
-
     for section, articles in sections.items():
         blocks.append(f"<b>{_esc(section)}</b>" if html_mode else f"## {section}")
+        item_lines: list[str] = []
         for idx, art in enumerate(articles, 1):
-            when = fmt_item_time(art.published, now)
-            meta_bits = [art.source] if art.source else []
-            if when:
-                meta_bits.append(when)
-            meta = " · ".join(meta_bits)
+            title = art.display_title or art.title
+            meta = art.source  # 한 줄에 슬림하게: 제목 링크 · 출처
             if html_mode:
-                line1 = f"<b>{idx}.</b> <a href=\"{_esc_attr(art.url)}\">{_esc(art.title)}</a>"
+                line = f"<b>{idx}.</b> <a href=\"{_esc_attr(art.url)}\">{_esc(title)}</a>"
+                if meta:
+                    line += f" · {_esc(meta)}"
             else:
-                line1 = f"{idx}. [{_md_link_text(art.title)}]({art.url})"
-            lines = [line1]
-            if meta:
-                lines.append(f"    · {meta}")
-            blocks.append("\n".join(lines))
+                line = f"{idx}. [{_md_link_text(title)}]({art.url})"
+                if meta:
+                    line += f" · {meta}"
+            item_lines.append(line)
+        if item_lines:
+            blocks.append("\n".join(item_lines))
 
-    # 4) 고지·면책
-    footer = ["📌 참고"]
+    # 4) 고지·면책 (한 줄로 합친다)
+    footer_bits: list[str] = []
     disclaimer = str(tpl.get("disclaimer", "")).strip()
     if disclaimer:
-        footer.append(f"· {disclaimer}")
+        footer_bits.append(disclaimer)
     copyright_note = str(tpl.get("copyright_note", "")).strip()
     if copyright_note:
-        footer.append(f"· {copyright_note}")
+        footer_bits.append(copyright_note)
     if bool(tpl.get("include_affiliate_notice", False)):
         aff = str(tpl.get("affiliate_notice", "")).strip()
         if aff:
-            footer.append(f"· {aff}")
-    blocks.append("\n".join(footer))
+            footer_bits.append(aff)
+    if footer_bits:
+        blocks.append("📌 " + " · ".join(footer_bits))
 
-    # 5) 수집 메타
-    meta_lines = ["🛠 수집 메타"]
-    meta_lines.append(f"· 조회 시각: {now.year}-{now.month:02d}-{now.day:02d} {now:%H:%M} KST")
-    meta_lines.append(
-        f"· RSS {stats.feeds_ok}/{stats.feeds_total}개 피드 정상 · 새 소식 {stats.collected}건"
-        + (f" (중복 {stats.skipped_duplicates + stats.skipped_seen}건 제외)" if (stats.skipped_duplicates + stats.skipped_seen) else "")
-    )
+    # 5) 수집 메타 (한 줄 + 문제가 있을 때만 경고 줄)
+    total_items = sum(len(arts) for arts in sections.values())
+    meta_bits = [f"RSS {stats.feeds_ok}/{stats.feeds_total} 정상", f"새 소식 {total_items}건"]
+    skipped = stats.skipped_duplicates + stats.skipped_seen
+    if skipped:
+        meta_bits.append(f"중복 {skipped}건 제외")
+    meta_bits.append(f"조회 {now.month:02d}-{now.day:02d} {now:%H:%M} KST")
+    blocks.append("🛠 " + " · ".join(meta_bits))
     if fx_error:
-        meta_lines.append(f"· 환율 API 상태: 실패 ({fx_error})")
+        blocks.append(f"⚠️ 환율 API 실패 — {fx_error}")
     for err in errors:
-        meta_lines.append(f"· ⚠️ 수집 실패 — {err}")
-    blocks.append("\n".join(meta_lines))
+        blocks.append(f"⚠️ 수집 실패 — {err}")
     return blocks
+
+
+def trim_sections_to_single_message(
+    cfg: dict[str, Any],
+    fx: dict[str, Any] | None,
+    fx_error: str | None,
+    sections: dict[str, list[Article]],
+    errors: list[str],
+    stats: CollectStats,
+    now: datetime,
+    limit: int,
+) -> int:
+    """텔레그램 한 메시지(limit 글자)에 들어가도록 기사를 덜어낸다.
+
+    기사가 가장 많은 섹션을 고르고(같은 수면 뒤쪽 섹션), 그 안에서 기사가 가장 많은 피드의
+    마지막(가장 오래된) 기사를 뺀다 — 특정 피드만 통째로 사라지지 않게 균형을 지킨다.
+    (섹션마다 1건만 남았는데도 넘치면 더는 덜지 않는다 — 그건 형식 문제라 렌더링을 봐야 한다.)
+    """
+    if limit <= 0:
+        return 0
+    dropped = 0
+    while True:
+        html_blocks = build_blocks(cfg, fx, fx_error, sections, errors, stats, now, html_mode=True)
+        if len(pack_blocks(html_blocks, limit)) <= 1:
+            return dropped
+        best_sec: str | None = None
+        best_n = 1
+        for sec in reversed(list(sections.keys())):  # 같은 수면 뒤쪽 섹션을 먼저 덜어 앞쪽 섹션을 아낀다
+            n = len(sections[sec])
+            if n > best_n:
+                best_sec, best_n = sec, n
+        if best_sec is None:
+            return dropped
+        articles = sections[best_sec]
+        positions_by_feed: dict[str, list[int]] = {}
+        for pos, art in enumerate(articles):
+            positions_by_feed.setdefault(art.feed_id, []).append(pos)
+        drop_feed: str | None = None
+        drop_n = 0
+        for feed_id in reversed(list(positions_by_feed.keys())):  # 같은 수면 뒤쪽 피드부터
+            if len(positions_by_feed[feed_id]) > drop_n:
+                drop_feed, drop_n = feed_id, len(positions_by_feed[feed_id])
+        if drop_feed is None:
+            return dropped
+        articles.pop(positions_by_feed[drop_feed][-1])
+        dropped += 1
 
 
 def pack_blocks(blocks: list[str], limit: int) -> list[str]:
@@ -774,11 +983,23 @@ def main(argv: list[str] | None = None) -> int:
     if fx is None and stats.collected == 0:
         log("[오류] 환율과 RSS 모두 실패해 다이제스트를 만들 수 없습니다.")
         return 1
+    if stats.trimmed_section:
+        log(f"[분량] 섹션 상한으로 기사 {stats.trimmed_section}건을 덜었어요.")
 
-    # 3) 렌더링
+    # 3) 일본어 제목 → 한국어 번역 (실패한 제목은 원문 그대로)
+    translate_sections(sections, cfg)
+
+    # 4) 텔레그램 한 메시지(3900자) 안에 들어가게 분량 조절
+    limit = int(cfg.get("telegram", {}).get("max_message_chars", 3900))
+    trimmed = trim_sections_to_single_message(cfg, fx, fx_error, sections, errors, stats, now, limit)
+    if trimmed:
+        log(f"[분량] 한 메시지({limit}자)에 맞추려고 기사 {trimmed}건을 덜었어요.")
+
+    # 5) 렌더링
     md_blocks = build_blocks(cfg, fx, fx_error, sections, errors, stats, now, html_mode=False)
     html_blocks = build_blocks(cfg, fx, fx_error, sections, errors, stats, now, html_mode=True)
     md_text = "\n\n".join(md_blocks).strip() + "\n"
+    total_items = sum(len(arts) for arts in sections.values())
 
     if args.output:
         out_path = Path(args.output)
@@ -794,14 +1015,14 @@ def main(argv: list[str] | None = None) -> int:
     if not send_mode:
         # 드라이런: 표준출력으로 다이제스트 전체를 찍고 끝.
         sys.stdout.write(md_text)
+        chunks = pack_blocks(html_blocks, limit)
         log(
             f"[드라이런] 저장: {out_path} · RSS {stats.feeds_ok}/{stats.feeds_total} 정상 · "
-            f"새 소식 {stats.collected}건 · 텔레그램 발송 안 함"
+            f"새 소식 {total_items}건 · 텔레그램 메시지 {len(chunks)}개(최대 {max(len(c) for c in chunks)}자) · 발송 안 함"
         )
         return 0
 
-    # 4) 텔레그램 발송
-    limit = int(cfg.get("telegram", {}).get("max_message_chars", 3900))
+    # 6) 텔레그램 발송
     chunks = pack_blocks(html_blocks, limit)
     try:
         message_ids = send_telegram(cfg, chunks)
@@ -817,7 +1038,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"텔레그램 발송 완료: 메시지 {len(message_ids)}개 (message_id={message_ids}) · "
-        f"새 소식 {stats.collected}건 · RSS {stats.feeds_ok}/{stats.feeds_total} 정상 · 마크다운: {out_path}"
+        f"새 소식 {total_items}건 · RSS {stats.feeds_ok}/{stats.feeds_total} 정상 · 마크다운: {out_path}"
     )
     return 0
 
