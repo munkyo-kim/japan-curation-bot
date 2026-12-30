@@ -1,0 +1,119 @@
+{
+  "channel": {
+    "name": "✈️ 일본 여행·항공권·엔화·신상 굿즈",
+    "timezone": "Asia/Seoul",
+    "tagline": "매일 아침·저녁, 일본 여행에 쓸 만한 소식만 골라 담았어요."
+  },
+  "fx": {
+    "_comment": "무료 공개 환율 API는 앞에서부터 순서대로 시도하고, 모두 실패하면 환율 블록 없이 뉴스만 발행합니다.",
+    "api_url": "https://open.er-api.com/v6/latest/JPY",
+    "fallback_api_url": "https://api.frankfurter.dev/v1/latest?base=JPY&symbols=KRW",
+    "base": "JPY",
+    "quote": "KRW",
+    "unit": 100,
+    "target_krw_per_100jpy": 900,
+    "extra_low_krw_per_100jpy": 850,
+    "expensive_at_or_above_krw_per_100jpy": 1050,
+    "labels": {
+      "extra_low": "🔥🔥 역대급 엔저 구간! 목표가({target}원)보다 {gap}원이나 싸요",
+      "below_target": "🔥 목표가({target}원) 이하! 지금 환전·결제하기 좋은 구간이에요",
+      "near_target": "👀 목표가({target}원) 근접! 조금만 더 내려가면 좋아요",
+      "above_target": "🙂 목표가({target}원) 위 — 아직은 관망 구간",
+      "expensive": "💸 엔화가 비싼 구간이에요 (기준 {expensive}원 이상)"
+    }
+  },
+  "collection": {
+    "max_items_per_feed": 4,
+    "max_age_days": 21,
+    "timeout_seconds": 15,
+    "retry_count": 1,
+    "user_agent": "JapanCurationDigest/1.0 (personal Telegram curation bot; low-volume RSS reader)"
+  },
+  "feeds": [
+    {
+      "id": "flight_deals_ko",
+      "name": "일본 항공권 특가 (국내)",
+      "section": "✈️ 항공권·여행",
+      "url": "https://news.google.com/rss/search?q=%EC%9D%BC%EB%B3%B8+%ED%95%AD%EA%B3%B5%EA%B6%8C+%ED%8A%B9%EA%B0%80+when%3A14d&hl=ko&gl=KR&ceid=KR%3Ako",
+      "max_items": 4,
+      "exclude_keywords": ["트리니티항공", "미주노선"],
+      "enabled": true
+    },
+    {
+      "id": "travel_deals_ko",
+      "name": "일본 여행·항공권 특가 (국내)",
+      "section": "✈️ 항공권·여행",
+      "url": "https://news.google.com/rss/search?q=%EC%9D%BC%EB%B3%B8+%EC%97%AC%ED%96%89+%ED%8A%B9%EA%B0%80+when%3A7d&hl=ko&gl=KR&ceid=KR%3Ako",
+      "max_items": 3,
+      "include_any": ["항공권", "항공편", "특가", "할인", "세일", "기획전", "프로모션", "쿠폰", "예약", "하늘길"],
+      "exclude_keywords": ["트리니티항공"],
+      "enabled": true
+    },
+    {
+      "id": "fx_news_ko",
+      "name": "엔화 환율 뉴스 (국내)",
+      "section": "💴 환율·엔화",
+      "url": "https://news.google.com/rss/search?q=%EC%97%94%ED%99%94+%ED%99%98%EC%9C%A8+when%3A7d&hl=ko&gl=KR&ceid=KR%3Ako",
+      "max_items": 3,
+      "enabled": true
+    },
+    {
+      "id": "chiikawa_ko",
+      "name": "치이카와 소식 (국내)",
+      "section": "🎁 치이카와·피규어·신상 굿즈",
+      "url": "https://news.google.com/rss/search?q=%EC%B9%98%EC%9D%B4%EC%B9%B4%EC%99%80+when%3A10d&hl=ko&gl=KR&ceid=KR%3Ako",
+      "max_items": 3,
+      "include_any": ["치이카와", "먼작귀"],
+      "enabled": true
+    },
+    {
+      "id": "chiikawa_ja",
+      "name": "ちいかわ 굿즈 (일본)",
+      "section": "🎁 치이카와·피규어·신상 굿즈",
+      "url": "https://news.google.com/rss/search?q=%E3%81%A1%E3%81%84%E3%81%8B%E3%82%8F+%E3%82%B0%E3%83%83%E3%82%BA+when%3A10d&hl=ja&gl=JP&ceid=JP%3Aja",
+      "max_items": 4,
+      "exclude_keywords": ["メルカリ"],
+      "enabled": true
+    },
+    {
+      "id": "onepiece_figure_ja",
+      "name": "ONE PIECE 피규어 (일본)",
+      "section": "🎁 치이카와·피규어·신상 굿즈",
+      "url": "https://news.google.com/rss/search?q=%E3%83%AF%E3%83%B3%E3%83%94%E3%83%BC%E3%82%B9+%E3%83%95%E3%82%A3%E3%82%AE%E3%83%A5%E3%82%A2+when%3A14d&hl=ja&gl=JP&ceid=JP%3Aja",
+      "max_items": 4,
+      "enabled": true
+    },
+    {
+      "id": "new_goods_ja",
+      "name": "일본 신상 굿즈·발매 (일본)",
+      "section": "🎁 치이카와·피규어·신상 굿즈",
+      "url": "https://news.google.com/rss/search?q=%E6%96%B0%E4%BD%9C%E3%82%B0%E3%83%83%E3%82%BA+%E7%99%BA%E5%A3%B2+when%3A7d&hl=ja&gl=JP&ceid=JP%3Aja",
+      "max_items": 4,
+      "enabled": true
+    }
+  ],
+  "templates": {
+    "_comment": "제휴 링크를 붙이기 시작하면 include_affiliate_notice를 true로 바꾸세요. 대가성 문구가 다이제스트 하단에 자동으로 들어갑니다.",
+    "include_affiliate_notice": false,
+    "affiliate_notice": "📢 대가성 안내: 이 게시물에는 제휴(어필리에이트) 링크가 포함될 수 있으며, 링크를 통해 구매·예약하시면 운영자가 일정 수수료를 받을 수 있습니다. 상품 가격에는 영향이 없습니다.",
+    "disclaimer": "ℹ️ 환율·항공권·상품 정보는 조회 시점 기준이며, 실제 가격·재고·조건은 변동될 수 있습니다. 최종 금액과 조건은 각 예약처·판매처에서 확인하세요.",
+    "copyright_note": "각 소식은 제목과 출처 링크만 정리합니다. 본문 전문은 원문에서 확인하세요.",
+    "fx_failed_note": "환율 정보를 지금 불러오지 못했어요. 뉴스만 먼저 전해 드립니다.",
+    "no_new_items_note": "새로 올라온 소식은 없어요. (이전에 보낸 소식은 중복 발송하지 않아요)"
+  },
+  "telegram": {
+    "api_base": "https://api.telegram.org",
+    "token_env": "TELEGRAM_BOT_TOKEN",
+    "chat_id_env": "TELEGRAM_CHAT_ID",
+    "max_message_chars": 3900,
+    "parse_mode": "HTML",
+    "disable_link_preview": true,
+    "max_retries_on_429": 2
+  },
+  "state": {
+    "_comment": "텔레그램 발송(--send) 때만 사용합니다. 최근 보낸 기사 제목을 기억해 같은 소식을 두 번 보내지 않습니다. 드라이런은 상태 파일을 읽지도 쓰지도 않습니다.",
+    "enabled": true,
+    "file": "state/sent_links.json",
+    "retention_days": 14
+  }
+}

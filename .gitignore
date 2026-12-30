@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+.DS_Store
+
+# 발송(--send) 때 만드는 일별 다이제스트 파일 (예시용 output/sample_digest.md 는 커밋해서 남겨 둡니다)
+output/digest_*.md
+
+# 텔레그램 중복 발송 방지 상태 (GitHub Actions 캐시로만 주고받습니다)
+state/
