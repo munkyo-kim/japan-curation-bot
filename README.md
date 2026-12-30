@@ -50,6 +50,7 @@ japan-curation-bot/
 ├── collector.py                       ← 수집·환율·렌더링·텔레그램 발송 (표준 라이브러리만)
 ├── .github/workflows/daily_digest.yml ← 08:30 / 20:30 KST 예약 + 수동 실행
 ├── docs/user-setup-checklist.md       ← 사용자가 직접 할 일 3단계
+├── docs/daily_digest.workflow.yml     ← 워크플로 파일 사본 (GitHub 웹에서 .github/workflows/ 로 옮겨 올릴 때 사용)
 ├── output/sample_digest.md            ← 드라이런으로 만든 오늘자 샘플 (실제 환율·실제 RSS)
 └── .gitignore
 ```

@@ -12,7 +12,13 @@
   - <https://github.com/apps/pickle/installations/new> → **Only select repositories** → `japan-curation-bot` 체크 → Install/Approve
   - (Pickle 앱의 GitHub 연결 화면에서도 같은 곳으로 갑니다.)
 - 기존 가계부 저장소(`house-account-book-daily-meal`)와는 **완전히 별개**이고, 건드리지 않습니다.
-- **확인**: 저장소 첫 화면에 `README.md`, `config.json`, `collector.py`, `.github/workflows/daily_digest.yml`, `docs/` 가 보이면 OK.
+- **확인**: 저장소 첫 화면에 `README.md`, `config.json`, `collector.py`, `docs/`, `output/` 가 보이면 OK.
+- ⚠️ **워크플로우 파일 1개만 GitHub 웹에서 한 번 추가**해 주세요.
+  Pickle GitHub 앱 토큰에는 `workflows` 권한이 없어서 `.github/workflows/daily_digest.yml` 자동 푸시가 GitHub에 막혔습니다. (나머지 코드는 이미 올라가 있음)
+  1. <https://github.com/munkyo-kim/japan-curation-bot/new/main?filename=.github/workflows/daily_digest.yml> 열기
+  2. 파일 이름이 `.github/workflows/daily_digest.yml` 인지 확인
+  3. 저장소의 [`docs/daily_digest.workflow.yml`](../docs/daily_digest.workflow.yml) 내용을 **전부 복사해서** 붙여넣기 → 오른쪽 위 **Commit changes**
+  - (대안) Pickle 앱 GitHub 연결 화면에서 Actions(워크플로) 쓰기 권한을 켜면 Pickle이 대신 올려 줄 수 있습니다.
 
 ## 2단계. 텔레그램 봇 만들기 + 채널 관리자 등록
 
