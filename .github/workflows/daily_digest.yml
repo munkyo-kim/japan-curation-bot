@@ -13,7 +13,6 @@ on:
     # GitHub Actions 의 cron 은 UTC 기준입니다. (KST = UTC+9)
     - cron: '23 23 * * *' # 23:30 UTC = 08:30 KST (아침 편)
     - cron: '23 11 * * *' # 11:30 UTC = 20:30 KST (저녁 편)
-    - cron: '12 1 * * *'  # 임시 테스트: 오늘 10:12 KST
   workflow_dispatch:
     inputs:
       dry_run:
